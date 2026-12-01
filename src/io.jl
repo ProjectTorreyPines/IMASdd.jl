@@ -250,7 +250,7 @@ function dict2imas(
                 # Convert array data if necessary
                 if target_type <: AbstractArray
                     if tp_ndims(target_type) > 1
-                        value = row_col_major_switch(reduce(hcat, value))
+                        value = row_col_major_switch(stack_nested_vectors(value, tp_ndims(target_type)))
                     end
                     if eltype(target_type) <: Complex
                         value = eltype(target_type).(getindex.(value, "re"), getindex.(value, "im"))
@@ -531,6 +531,21 @@ This is used for example to switch between row-major (JULIA, FORTRAN, MATLAB) to
 """
 function row_col_major_switch_lazy(A::AbstractArray)
     return PermutedDimsArray(A, reverse(1:ndims(A)))
+end
+
+"""
+    stack_nested_vectors(value::AbstractVector, N::Integer)
+
+Stack the nested vectors that JSON uses for an `N`-dimensional array into an array with the dimensions in reverse order,
+so that `row_col_major_switch` of the result is the array as `imas2dict` wrote it.
+
+Unlike `reduce(hcat, value)`, dimensions of length 1 are kept (a matrix of one row stays a matrix) and `N > 2` is supported.
+"""
+function stack_nested_vectors(value::AbstractVector, N::Integer)
+    if N == 1
+        return value
+    end
+    return stack(stack_nested_vectors(v, N - 1) for v in value)
 end
 
 tp_ndims(::Type{<:AbstractArray{T,N}}) where {T,N} = N
