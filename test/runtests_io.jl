@@ -197,6 +197,52 @@ end
     end
 end
 
+@testset "JSON IO of arrays with dimensions of length 1" begin
+    dd = IMASdd.dd()
+
+    # 2-D: one row, one column, several rows and columns
+    matrices = ([1.0 2.0 3.0 4.0 5.0 6.0], reshape([1.0, 2.0, 3.0], 3, 1), [1.0 2.0 3.0; 4.0 5.0 6.0], fill(7.0, 1, 1))
+    resize!(dd.controllers.linear_controller, length(matrices))
+    for (controller, data) in zip(dd.controllers.linear_controller, matrices)
+        controller.inputs.time = collect(1.0:size(data, 2))
+        controller.inputs.data = data
+    end
+
+    # 3-D: several entries along each dimension, and one entry along the first two
+    resize!(dd.waves.coherent_wave, 1)
+    resize!(dd.waves.coherent_wave[1].profiles_2d, 1)
+    profiles_2d = dd.waves.coherent_wave[1].profiles_2d[1]
+    profiles_2d.n_tor = [1, 2, 3, 4]
+    resize!(profiles_2d.ion, 1)
+    resize!(profiles_2d.ion[1].state, 2)
+    profiles_2d.ion[1].state[1].power_density_fast_n_tor = reshape(collect(1.0:24.0), 2, 3, 4)
+    profiles_2d.ion[1].state[2].power_density_fast_n_tor = reshape(collect(1.0:4.0), 1, 1, 4)
+
+    # complex 2-D with one row
+    resize!(dd.gyrokinetics_local.linear.wavevector, 1)
+    resize!(dd.gyrokinetics_local.linear.wavevector[1].eigenmode, 1)
+    eigenmode = dd.gyrokinetics_local.linear.wavevector[1].eigenmode[1]
+    eigenmode.angle_pol = [0.0]
+    eigenmode.time_norm = [1.0, 2.0, 3.0]
+    eigenmode.fields.a_field_parallel_perturbed_norm = [1.0+2.0im 3.0+4.0im 5.0+6.0im]
+
+    @test occursin("[[1.0,2.0,3.0,4.0,5.0,6.0]]", string(dd))
+
+    mktempdir() do folder
+        IMASdd.imas2json(dd, joinpath(folder, "dd.json"))
+        dd1 = IMASdd.json2imas(joinpath(folder, "dd.json"))
+        @test dd == dd1
+        for (controller, data) in zip(dd1.controllers.linear_controller, matrices)
+            @test controller.inputs.data == data
+            @test size(controller.inputs.data) == size(data)
+        end
+        @test size(dd1.waves.coherent_wave[1].profiles_2d[1].ion[1].state[2].power_density_fast_n_tor) == (1, 1, 4)
+        @test size(dd1.gyrokinetics_local.linear.wavevector[1].eigenmode[1].fields.a_field_parallel_perturbed_norm) == (1, 3)
+    end
+
+    @test IMASdd.jstr2imas(string(dd)) == dd
+end
+
 # ===================================================================== #
 #  Characterization of JSON NaN/Inf behavior, pinned so it stays         #
 #  byte-identical across JSON.jl v0.21 and v1 (see io.jl version split).  #
